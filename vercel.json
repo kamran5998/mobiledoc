@@ -1,0 +1,19 @@
+{
+  "framework": null,
+  "buildCommand": "npm run build",
+  "outputDirectory": "public",
+  "rewrites": [
+    {
+      "source": "/api/:action(catalog|login|logout|book|jobs|settings|upload|phone|job)",
+      "destination": "/api/service?route=api/:action"
+    },
+    {
+      "source": "/media/:id",
+      "destination": "/api/service?route=media/:id"
+    },
+    {
+      "source": "/evidence/:id",
+      "destination": "/api/service?route=evidence/:id"
+    }
+  ]
+}
