@@ -56,4 +56,9 @@ async function render(){let turn=++renderId;const [page='home',id]=location.hash
  else if(page==='owner'){app.innerHTML=title('Repair requests',ownerNav()+'<p>Loading requests…</p>');try{jobs=await api('/api/jobs');if(turn===renderId)app.innerHTML=title('Repair requests',ownerNav()+(!state.settings.phone?card('Set up the shop',link('Add WhatsApp, pickup fee and shop pin','#settings','link')):'')+(jobs.length?jobs.map(jobView).join(''):card('No requests yet','<p>Customer repair bookings will appear here.</p>')))}catch(e){notice(e.message)}}
  else app.innerHTML=home();
 }
+let installPrompt;const installLink=$('installApp');
+if('serviceWorker'in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
+window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e;if(installLink)installLink.hidden=false});
+window.addEventListener('appinstalled',()=>{installPrompt=null;if(installLink)installLink.hidden=true});
+if(installLink)installLink.addEventListener('click',async e=>{e.preventDefault();if(!installPrompt)return;installPrompt.prompt();const {outcome}=await installPrompt.userChoice;if(outcome==='accepted'){installPrompt=null;installLink.hidden=true}});
 window.addEventListener('hashchange',()=>{if(state)render()});reload().then(render).catch(e=>{app.innerHTML=title('Shop unavailable',card('Please try again',button('Reload','location.reload()')));notice(e.message)});

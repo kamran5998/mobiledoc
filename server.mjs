@@ -5,7 +5,7 @@ import {resolve,extname,sep} from 'node:path';
 import {nodeAdapter} from './src/http.js';
 const root=fileURLToPath(new URL('./public/',import.meta.url));
 if((process.env.ADMIN_PASSWORD||'').length<16)throw Error('Set ADMIN_PASSWORD to at least 16 characters in .env or hosting settings.');
-const mimes={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'application/javascript','.webp':'image/webp'};
+const mimes={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'application/javascript','.webp':'image/webp','.png':'image/png','.webmanifest':'application/manifest+json'};
 createServer(async(req,res)=>{try{
  const origin=(process.env.RENDER||req.socket.encrypted?'https://':'http://')+req.headers.host,path=decodeURIComponent(new URL(req.url,origin).pathname);
  if(/^\/(api|media|evidence)\//.test(path))return await nodeAdapter(req,res,path,origin);
