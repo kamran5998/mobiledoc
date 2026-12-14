@@ -4,7 +4,7 @@
   "outputDirectory": "public",
   "rewrites": [
     {
-      "source": "/api/:action(catalog|login|logout|book|jobs|settings|upload|phone|job)",
+      "source": "/api/:action(catalog|login|logout|book|jobs|settings|upload|phone|job|delphone|deljob|sell|sells|selljob|delsell)",
       "destination": "/api/service?route=api/:action"
     },
     {
@@ -14,6 +14,10 @@
     {
       "source": "/evidence/:id",
       "destination": "/api/service?route=evidence/:id"
+    },
+    {
+      "source": "/sellphoto/:id",
+      "destination": "/api/service?route=sellphoto/:id"
     }
   ]
 }

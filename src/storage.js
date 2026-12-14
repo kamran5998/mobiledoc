@@ -28,7 +28,8 @@ async function sqlite(dir){
    if(options.onlyIf?.etagMatches)op=db.prepare('UPDATE objects SET etag=?,mime=?,payload=? WHERE key=? AND etag=?').run(r.etag,r.mime,r.payload,key,options.onlyIf.etagMatches);
    else{const verb=options.onlyIf?.etagDoesNotMatch==='*'?'INSERT OR IGNORE':'INSERT OR REPLACE';op=db.prepare(verb+' INTO objects VALUES(?,?,?,?)').run(key,r.etag,r.mime,r.payload)}
    return op.changes?{etag:r.etag}:null;
-  }
+  },
+  del:async key=>db.prepare('DELETE FROM objects WHERE key=?').run(key).changes>0
  };
 }
 function postgres(url,secret){
@@ -51,7 +52,8 @@ function postgres(url,secret){
    if(options.onlyIf?.etagMatches)rows=await query([...byKey(key),['etag','eq.'+options.onlyIf.etagMatches],['select','etag']],'PATCH',row,'return=representation');
    else{const mode=options.onlyIf?.etagDoesNotMatch==='*'?'ignore':'merge';rows=await query([['on_conflict','key'],['select','etag']],'POST',row,'resolution='+mode+'-duplicates,return=representation')}
    return rows[0]??null;
-  }
+  },
+  del:async key=>{const rows=await query([...byKey(key),['select','key']],'DELETE',undefined,'return=representation');return rows.length>0}
  };
 }
 let active;

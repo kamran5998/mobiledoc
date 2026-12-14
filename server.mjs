@@ -8,7 +8,7 @@ if((process.env.ADMIN_PASSWORD||'').length<16)throw Error('Set ADMIN_PASSWORD to
 const mimes={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'application/javascript','.webp':'image/webp','.png':'image/png','.webmanifest':'application/manifest+json'};
 createServer(async(req,res)=>{try{
  const origin=(process.env.RENDER||req.socket.encrypted?'https://':'http://')+req.headers.host,path=decodeURIComponent(new URL(req.url,origin).pathname);
- if(/^\/(api|media|evidence)\//.test(path))return await nodeAdapter(req,res,path,origin);
+ if(/^\/(api|media|evidence|sellphoto)\//.test(path))return await nodeAdapter(req,res,path,origin);
  const file=resolve(root,'.'+(path==='/'?'/index.html':path));
  if(!file.startsWith(resolve(root)+sep)||!mimes[extname(file)])throw Error();
  const bytes=await readFile(file);res.writeHead(200,{'Content-Type':mimes[extname(file)],'X-Content-Type-Options':'nosniff'});res.end(bytes);

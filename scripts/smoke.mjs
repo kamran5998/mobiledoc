@@ -26,5 +26,15 @@ try{
  await stop();await start();let jobs=await(await call('/api/jobs',undefined,200,true)).json();assert.equal(jobs.length,1);assert.equal(jobs[0].status,'Delivered');assert.equal(jobs[0].estimate,900);
  assert.equal((await(await call('/api/catalog',undefined,200)).json()).phones[0].name,'Test phone');
  await call(url,undefined,200);await call('/evidence/'+d.token,undefined,403);await call('/evidence/'+d.token,undefined,200,true);
- await call('/api/logout',{},200,true);console.log('PASS: owner login, listings, photos, service radius, booking and repeated submission, repair lifecycle, protected reference photos and persistence across restart.');
+ let sellToken=crypto.randomUUID();
+ await call('/api/sell',{token:sellToken,brand:'Samsung',model:'Galaxy S23',ram:'8 GB',storage:'256 GB',color:'Phantom Black',year:'2023',expectedPrice:38000,condition:'Good',issues:['Light scratches'],accessories:['Original Box'],notes:'Single owner',photos:[photo],name:'Sell user',phone:'9888888888',landmark:'Station Road',address:'Station Road, Pachora',lat:20.66,lon:75.35},201);
+ let sells=await(await call('/api/sells',undefined,200,true)).json();assert.equal(sells.length,1);assert.equal(sells[0].brand,'Samsung');
+ let sp=sells[0].photos[0];await call(sp,undefined,403);await call(sp,undefined,200,true);
+ await call('/api/selljob',{id:sellToken,status:'Offer sent',offer:35000},200,true);
+ await call('/api/selljob',{id:sellToken,status:'Purchased'},200,true);
+ await call('/api/delsell',{id:sellToken},200,true);await call(sp,undefined,404,true);
+ let phones=(await(await call('/api/catalog',undefined,200)).json()).phones;
+ await call('/api/delphone',{id:phones[0].id},200,true);await call(url,undefined,404);
+ await call('/api/deljob',{id:d.token},200,true);await call('/evidence/'+d.token,undefined,404,true);
+ await call('/api/logout',{},200,true);console.log('PASS: owner login, listings, photos, service radius, booking and repeated submission, repair lifecycle, sell phone lifecycle, deletes, protected photos and persistence across restart.');
 }finally{await stop();await rm(temp,{recursive:true,force:true})}
