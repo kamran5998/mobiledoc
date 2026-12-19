@@ -36,5 +36,22 @@ try{
  let phones=(await(await call('/api/catalog',undefined,200)).json()).phones;
  await call('/api/delphone',{id:phones[0].id},200,true);await call(url,undefined,404);
  await call('/api/deljob',{id:d.token},200,true);await call('/evidence/'+d.token,undefined,404,true);
- await call('/api/logout',{},200,true);console.log('PASS: owner login, listings, photos, service radius, booking and repeated submission, repair lifecycle, sell phone lifecycle, deletes, protected photos and persistence across restart.');
+ let initCat=await(await call('/api/catalog',undefined,200)).json();assert.equal(initCat.categories.length,15);
+ let catRes=await(await call('/api/category',{name:'Car Mounts',image:url,enabled:true},200,true)).json();
+ let customCat=catRes.categories.find(c=>c.name==='Car Mounts');assert.ok(customCat);
+ await call('/api/category',{id:customCat.id,name:'Car Holders',image:url,enabled:false},200,true);
+ await call('/api/reordercat',{order:[customCat.id,...catRes.categories.filter(c=>c.id!==customCat.id).map(c=>c.id)]},200,true);
+ let accPhoto=(await(await call('/api/upload',{photo},200,true)).json()).url;
+ await call('/api/acc',{name:'Magnetic Car Mount',categoryId:customCat.id,brand:'Spigen',price:699,mrp:999,stock:4,featured:true,description:'Strong dashboard mount',photos:[accPhoto]},200,true);
+ let accs=(await(await call('/api/catalog',undefined,200)).json()).accessories;assert.equal(accs[0].name,'Magnetic Car Mount');
+ await call('/api/delcat',{id:customCat.id},409,true);
+ let ordTok=crypto.randomUUID();
+ await call('/api/order',{token:ordTok,name:'Buyer',phone:'9777777777',mode:'delivery',lat:20.66,lon:75.35,address:'Main Road, Pachora',landmark:'Near Bus Stand',items:[{id:accs[0].id,qty:2}]},201);
+ let orders=await(await call('/api/orders',undefined,200,true)).json();assert.equal(orders.length,1);assert.equal(orders[0].total,699*2+75);
+ await call('/api/accorder',{id:ordTok,status:'Confirmed'},200,true);
+ await call('/api/accorder',{id:ordTok,status:'Completed'},200,true);
+ await call('/api/delorder',{id:ordTok},200,true);
+ await call('/api/delacc',{id:accs[0].id},200,true);await call(accPhoto,undefined,404);
+ await call('/api/delcat',{id:customCat.id},200,true);
+ await call('/api/logout',{},200,true);console.log('PASS: owner login, listings, photos, service radius, booking and repeated submission, repair lifecycle, sell phone lifecycle, accessories categories/products/orders, deletes, protected photos and persistence across restart.');
 }finally{await stop();await rm(temp,{recursive:true,force:true})}

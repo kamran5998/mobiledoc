@@ -1,11 +1,36 @@
 'use strict';
 const $=id=>document.getElementById(id),app=$('app'),esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=n=>'₹'+Number(n).toLocaleString('en-IN'), img=(p,cls='',alt='')=>'<img class="'+cls+'" src="'+esc(p)+'" alt="'+esc(alt)+'">',link=(t,to,cls='button')=>'<a class="'+cls+'" href="'+esc(to)+'">'+esc(t)+'</a>';
-let state,jobs=[],sells=[],map,pin,token,photos=[],timer,renderId=0,geoSeq=0,sellState=null;
+let state,jobs=[],sells=[],orders=[],map,pin,token,photos=[],timer,renderId=0,geoSeq=0,sellState=null,catEdit={id:'',name:'',image:'',enabled:true},cart=[];
+function loadCart(){try{cart=JSON.parse(localStorage.getItem('md_cart')||'[]');if(!Array.isArray(cart))cart=[]}catch{cart=[]}updateCartBadge()}
+function saveCart(){try{localStorage.setItem('md_cart',JSON.stringify(cart))}catch{}updateCartBadge()}
+function updateCartBadge(){const b=$('cartCount');if(!b)return;const n=cart.reduce((s,x)=>s+(Number(x.qty)||0),0);b.textContent=n;b.hidden=n<=0}
+loadCart();
 function notice(s){$('notice').textContent=s;clearTimeout(timer);timer=setTimeout(()=>$('notice').textContent='',6000)}
 async function api(path,data){const r=await fetch(path,data===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});let out=await r.json();if(!r.ok)throw Error(out.error||'Could not complete request');return out}
-async function reload(){state=await api('/api/catalog');$('brand').textContent=state.settings.name;$('footname').textContent=state.settings.name+' · Pachora';document.title=state.settings.name+' · Pachora'}
-const phoneURL=p=>'#phone/'+p.id;
+async function reload(){state=await api('/api/catalog');$('brand').textContent=state.settings.name;$('footname').textContent=state.settings.name+' · Pachora';document.title=state.settings.name+' · Pachora';syncCartWithCatalog()}
+function syncCartWithCatalog(){if(!state?.accessories)return;const byId=new Map(state.accessories.map(a=>[a.id,a]));cart=cart.filter(x=>byId.has(x.id)&&x.qty>0);saveCart()}
+const phoneURL=p=>'#phone/'+p.id,accURL=a=>'#acc/'+a.id;
+const catMap=()=>new Map((state?.categories||[]).map(c=>[c.id,c]));
+const enabledCats=()=>(state?.categories||[]).filter(c=>c.enabled);
+const sampleAcc=()=>(state?.accessories||[]).every(a=>a.status==='Sample');
+function addToCart(id,ev){
+ if(ev){ev.preventDefault();ev.stopPropagation()}
+ const item=(state?.accessories||[]).find(a=>a.id===id);
+ if(!item)return;
+ if(item.status==='Out of Stock'||item.stock<=0){notice('This item is currently out of stock.');return}
+ const found=cart.find(x=>x.id===id);
+ if(found){if(found.qty>=Math.max(1,item.stock)&&item.status!=='Sample'){notice('Maximum available stock reached.');return}found.qty=Math.min(20,found.qty+1)}
+ else cart.push({id,qty:1});
+ saveCart();notice('Added '+item.name+' to cart');
+}
+function accCards(xs){
+ const cats=catMap();
+ return '<div class="acc-grid">'+xs.map(a=>{
+  const cat=cats.get(a.categoryId);
+  return '<div class="acc-card glass"><a class="acc-pic" href="'+accURL(a)+'">'+img(a.photos[0],'',a.name)+'</a><div class="acc-meta"><span class="pill" style="margin:0">'+esc(cat?.name||'Accessory')+'</span>'+(a.status==='Out of Stock'?'<small class="warn">Out of stock</small>':'')+'</div><h3><a href="'+accURL(a)+'">'+esc(a.name)+'</a></h3>'+(a.brand?'<small class="muted">'+esc(a.brand)+'</small>':'')+'<div class="acc-price"><strong>'+money(a.price)+'</strong>'+(a.mrp&&a.mrp>a.price?'<span class="mrp">'+money(a.mrp)+'</span>':'')+'</div><button type="button" class="acc-btn" '+(a.status==='Out of Stock'?'disabled':'')+' onclick="addToCart(\''+esc(a.id)+'\',event)">'+(a.status==='Out of Stock'?'Out of stock':'Add to cart')+'</button></div>';
+ }).join('')+'</div>';
+}
 const cards=xs=>'<div class="products">'+xs.map(p=>'<a class="product glass" href="'+phoneURL(p)+'"><span class="pic">'+img(p.photos[0],'',p.name)+'</span><div><h3>'+esc(p.name)+'</h3><span class="pill">'+esc(p.storage||p.status)+'</span><strong class="price">'+money(p.price)+'</strong>'+(p.status==='Reserved'||p.status==='Sold'?'<small>'+p.status+'</small>':'')+'</div></a>').join('')+'</div>';
 const title=(t,body)=>'<section class="page"><h1>'+esc(t)+'</h1>'+body+'</section>';
 const card=(h,t)=>'<section class="card">'+(h?'<h2>'+esc(h)+'</h2>':'')+t+'</section>';
@@ -15,7 +40,10 @@ const area=(t,k,value='',attrs='required')=>'<label>'+esc(t)+'<textarea name="'+
 const sample=()=>state.phones.every(p=>p.status==='Sample');
 function home(){
  const p=state.phones.find(x=>['Available','Sample'].includes(x.status))||state.phones[0],rest=state.phones.filter(x=>x!==p);
- return '<section class="hero"><div><h1>Used phones.<br>Doorstep repairs.</h1><p>Explore pre-owned phones, arrange a repair pickup, or sell your old smartphone in Pachora.</p><div class="actions">'+link('Shop used phones','#phones')+link('Book a repair','#repair','button ghost')+link('Sell Your Phone','#sell','button ghost')+'</div></div><a class="feature glass" href="'+phoneURL(p)+'"><span class="pic">'+img(p.photos[0],'',p.name)+'</span><div><h2>'+esc(p.name)+'</h2><span class="pill">'+esc(p.storage||p.status)+'</span><strong>'+money(p.price)+'</strong></div></a></section><div class="services"><section class="repair-strip glass">'+img('/img/repair.webp','','Opened handset and precision repair tool')+'<div><h2>Doorstep repair</h2><p>We pick up, repair and return your phone within 30 km of Pachora.</p>'+link('Book a repair','#repair','button ghost')+'</div></section><section class="sell-strip glass">'+img('/img/iphone12.webp','','Smartphone for instant cash buyback')+'<div><h2>Sell Your Phone</h2><p>Turn your old smartphone into cash.</p>'+link('Sell Your Phone','#sell')+'</div></section></div><div class="section"><h2>Used phones in Pachora</h2>'+link('View all','#phones','link')+'</div>'+cards((rest.length?rest:[p]).slice(0,4))+(sample()?'<p class="sample">Sample collection · Shop inventory will appear here when added.</p>':'')
+ const cats=enabledCats(),enabledSet=new Set(cats.map(c=>c.id));
+ const visibleAccs=(state.accessories||[]).filter(a=>a.status==='Sample'||enabledSet.has(a.categoryId));
+ const featured=visibleAccs.filter(a=>a.featured);const accList=(featured.length?featured:visibleAccs).slice(0,4);
+ return '<section class="hero"><div><h1>Used phones.<br>Doorstep repairs.</h1><p>Buy verified used phones, book doorstep repairs, sell your old handset, or shop genuine mobile accessories in Pachora.</p><div class="actions">'+link('Shop used phones','#phones')+link('Book a repair','#repair','button ghost')+link('Sell Your Phone','#sell','button ghost')+link('Shop Accessories','#accessories','button ghost')+'</div></div><a class="feature glass" href="'+phoneURL(p)+'"><span class="pic">'+img(p.photos[0],'',p.name)+'</span><div><h2>'+esc(p.name)+'</h2><span class="pill">'+esc(p.storage||p.status)+'</span><strong>'+money(p.price)+'</strong></div></a></section><div class="services"><section class="repair-strip glass">'+img('/img/repair.webp','','Opened handset and precision repair tool')+'<div><h2>Doorstep repair</h2><p>We pick up, repair and return your phone within 30 km of Pachora.</p>'+link('Book a repair','#repair','button ghost')+'</div></section><section class="sell-strip glass">'+img('/img/iphone12.webp','','Smartphone for instant cash buyback')+'<div><h2>Sell Your Phone</h2><p>Turn your old smartphone into cash.</p>'+link('Sell Your Phone','#sell')+'</div></section></div><section class="acc-banner glass"><div><h2>Mobile Accessories Store</h2><p>Fast GaN chargers, earbuds, power banks, smart watches, protective covers &amp; tempered glass tested for your phone.</p><div class="actions">'+link('Shop Accessories','#accessories')+link('View All Accessories','#accessories','button ghost')+'</div></div>'+img('/img/acc-earbuds.jpg','','Wireless earbuds and mobile accessories')+'</section><div class="section"><h2>Featured accessories</h2>'+link('View All Accessories','#accessories','link')+'</div>'+(cats.length?'<div class="cat-strip">'+cats.map(c=>'<a class="cat-pill" href="#accessories/'+esc(c.id)+'">'+(c.image?img(c.image,'',c.name):'')+'<span>'+esc(c.name)+'</span></a>').join('')+'</div>':'')+(accList.length?accCards(accList):'<p class="muted">No accessories listed yet.</p>')+(sampleAcc()?'<p class="sample">Sample accessories · Shop accessories will appear here when added.</p>':'')+'<div class="section"><h2>Used phones in Pachora</h2>'+link('View all','#phones','link')+'</div>'+cards((rest.length?rest:[p]).slice(0,4))+(sample()?'<p class="sample">Sample collection · Shop inventory will appear here when added.</p>':'')
 }
 function list(){let q=$('query').value.toLowerCase(),xs=state.phones.filter(p=>(p.name+' '+p.storage).toLowerCase().includes(q)&&(!$('avail').checked||p.status==='Available'));$('matches').innerHTML=xs.length?cards(xs):'<p>No matching phones.</p>'}
 function phoneView(id){let p=state.phones.find(x=>x.id===id);if(!p)return title('Phone unavailable',link('Browse phones','#phones'));
@@ -103,10 +131,57 @@ function renderSell(){
  if(sellState.step===3)initMap(sellState.lat!==null&&sellState.lon!==null?[sellState.lat,sellState.lon]:null,sellState.address);
  window.scrollTo(0,0);
 }
-const ownerNav=()=>'<div class="tabbar">'+link('Repair requests','#owner','')+link('Sell requests','#selljobs','')+link('Phones','#inventory','')+link('Shop settings','#settings','')+button('Sign out','logout()')+'</div>';
+const ownerNav=()=>'<div class="tabbar">'+link('Repair requests','#owner','')+link('Sell requests','#selljobs','')+link('Accessory orders','#accorders','')+link('Phones','#inventory','')+link('Accessories','#accinventory','')+link('Categories','#categories','')+link('Shop settings','#settings','')+button('Sign out','logout()')+'</div>';
+let activeCat='';
+function accessoriesPage(catId=''){
+ activeCat=catId||'';const cats=enabledCats();
+ return title('Mobile Accessories',field('Search accessories','accQuery','','search','oninput="accFilter()" placeholder="Search charger, earbuds, brand…"')+'<div class="cat-strip"><button type="button" class="cat-pill '+(!activeCat?'on':'')+'" onclick="pickAccCat(\'\')">All</button>'+cats.map(c=>'<button type="button" class="cat-pill '+(activeCat===c.id?'on':'')+'" onclick="pickAccCat(\''+esc(c.id)+'\')">'+(c.image?img(c.image,'',c.name):'')+'<span>'+esc(c.name)+'</span></button>').join('')+'</div><label style="display:flex;align-items:center"><input id="accAvail" style="width:auto" type="checkbox" onchange="accFilter()">In stock only</label><div id="accMatches"></div>'+(sampleAcc()?'<p class="sample">Sample accessories preview · Add your shop accessories in Shop dashboard.</p>':''));
+}
+function pickAccCat(id){activeCat=id;document.querySelectorAll('.cat-strip .cat-pill').forEach((el,i)=>el.classList.toggle('on',i===0?!id:el.getAttribute('onclick').includes('\''+id+'\'')));accFilter()}
+function accFilter(){
+ const q=($('accQuery')?.value||'').toLowerCase(),inStock=$('accAvail')?.checked;
+ const enabledSet=new Set(enabledCats().map(c=>c.id)),cats=catMap();
+ const xs=(state.accessories||[]).filter(a=>(a.status==='Sample'||enabledSet.has(a.categoryId))&&(!activeCat||a.categoryId===activeCat)&&(!inStock||a.status!=='Out of Stock')&&((a.name+' '+(a.brand||'')+' '+(cats.get(a.categoryId)?.name||'')).toLowerCase().includes(q)));
+ if($('accMatches'))$('accMatches').innerHTML=xs.length?accCards(xs):'<p>No matching accessories found.</p>';
+}
+function accView(id){
+ const a=(state.accessories||[]).find(x=>x.id===id);if(!a)return title('Accessory unavailable',link('Browse accessories','#accessories'));
+ const cat=catMap().get(a.categoryId);
+ return '<section class="page">'+link('‹ All accessories','#accessories','link')+'<div class="detail card"><div><img class="photo" id="large" src="'+esc(a.photos[0])+'" alt="'+esc(a.name)+'"><div class="thumbs">'+a.photos.map((u,i)=>'<button aria-label="View photo '+(i+1)+'" class="thumbBtn" onclick="document.getElementById(\'large\').src=this.firstChild.src">'+img(u,'thumb')+'</button>').join('')+'</div></div><div><span class="pill">'+esc(cat?.name||'Accessory')+'</span> <span class="pill">'+esc(a.status)+'</span><h1>'+esc(a.name)+'</h1>'+(a.brand?'<p class="muted">'+esc(a.brand)+'</p>':'')+'<div class="acc-price"><strong class="price">'+money(a.price)+'</strong>'+(a.mrp&&a.mrp>a.price?'<span class="mrp">'+money(a.mrp)+'</span>':'')+'</div><h3 style="margin-top:24px">Details</h3><p class="wrap">'+esc(a.description)+'</p><div class="actions"><button type="button" '+(a.status==='Out of Stock'?'disabled':'')+' onclick="addToCart(\''+esc(a.id)+'\')">'+(a.status==='Out of Stock'?'Out of stock':'Add to cart')+'</button>'+link('Go to cart','#cart','button ghost')+'</div></div></div></section>';
+}
+function setCartQty(id,delta){
+ const found=cart.find(x=>x.id===id);if(!found)return;
+ const item=(state.accessories||[]).find(a=>a.id===id);
+ const next=found.qty+delta;
+ if(next<=0)cart=cart.filter(x=>x.id!==id);
+ else if(item&&item.status!=='Sample'&&next>item.stock){notice('Only '+item.stock+' left in stock.');return}
+ else found.qty=Math.min(20,next);
+ saveCart();render();
+}
+function clearCart(){cart=[];saveCart();render()}
+function toggleOrderMode(sel){const box=$('deliveryBox');if(box)box.hidden=sel.value!=='delivery';if(sel.value==='delivery'&&!map)initMap(null)}
+function cartPage(){
+ const byId=new Map((state.accessories||[]).map(a=>[a.id,a]));
+ const items=cart.map(c=>({item:byId.get(c.id),qty:c.qty})).filter(x=>x.item);
+ if(!items.length)return title('Shopping cart',card('Your cart is empty','<p>Explore chargers, earbuds, covers, power banks and more.</p><div class="actions">'+link('Shop Accessories','#accessories')+'</div>'));
+ const hasSample=items.some(x=>x.item.status==='Sample'),subtotal=items.reduce((s,x)=>s+x.item.price*x.qty,0),cfg=state.settings;
+ return title('Shopping cart','<div class="box">'+card('Items ('+items.reduce((s,x)=>s+x.qty,0)+')',items.map(({item,qty})=>'<div class="line"><div class="cat-info">'+img(item.photos[0],'cat-thumb',item.name)+'<div><strong>'+esc(item.name)+'</strong><br><small>'+money(item.price)+' each</small></div></div><div class="qty-box">'+button('−','setCartQty(\''+esc(item.id)+'\',-1)')+'<span>'+qty+'</span>'+button('+','setCartQty(\''+esc(item.id)+'\',1)')+button('Remove','setCartQty(\''+esc(item.id)+'\',-99)','ghost danger')+'</div></div>').join('')+'<div class="line" style="margin-top:14px;padding-top:14px;border-top:1px solid #78926840"><strong>Subtotal</strong><strong>'+money(subtotal)+'</strong></div><div class="actions">'+link('Continue shopping','#accessories','button ghost')+button('Clear cart','clearCart()','ghost danger')+'</div>')+card('Checkout','<form onsubmit="submitOrder(event)"><div class="grid">'+field('Your name','name','','text','required maxlength="100" autocomplete="name"')+field('Mobile number','phone','','tel','required pattern="[0-9]{10}" maxlength="10" autocomplete="tel-national"')+'</div><label>Fulfillment<select name="mode" onchange="toggleOrderMode(this)"><option value="pickup">Shop Pickup (Free)</option><option value="delivery" '+(cfg.fee===null?'disabled':'')+'>Doorstep Delivery (within 30 km'+(cfg.fee!==null?' · '+money(cfg.fee):' · Fee pending')+')</option></select></label><div id="deliveryBox" hidden>'+mapFields()+field('Flat, building or landmark (optional)','landmark','','text','maxlength="240"')+'</div>'+(hasSample?'<p class="warn">Sample preview items cannot be ordered online. Add live accessories in Shop dashboard to enable orders.</p>':'')+'<button '+(hasSample?'disabled':'')+'>Place order</button></form>')+'</div>');
+}
+function submitOrder(e){
+ return formTask(e,async d=>{
+  const payload={token:crypto.randomUUID(),name:d.name,phone:d.phone,mode:d.mode,items:cart.map(x=>({id:x.id,qty:x.qty}))};
+  if(d.mode==='delivery'){
+   if(!d.lat||!d.lon||!Number.isFinite(Number(d.lat))||!Number.isFinite(Number(d.lon)))throw Error('Tap the map or use your location for delivery.');
+   Object.assign(payload,{lat:Number(d.lat),lon:Number(d.lon),address:d.address,landmark:d.landmark});
+  }
+  const res=await api('/api/order',payload);
+  cart=[];saveCart();
+  app.innerHTML=title('Order placed',card('Order '+res.ref,'<p>Thank you! Our team will confirm your accessory order shortly.</p><div class="actions">'+link('Back to shop','#home')+'</div>'));window.scrollTo(0,0);
+ });
+}
 function ownerGate(){return title('Shop dashboard',card('Owner login','<form onsubmit="login(event)">'+field('Owner password','password','','password','required autocomplete="current-password"')+'<button>Sign in</button></form>'))}
 function login(e){return formTask(e,async d=>{await api('/api/login',{password:d.password});await reload();await render()})}
-async function logout(){try{await api('/api/logout',{});jobs=[];sells=[];await reload();location.hash='home';await render()}catch(e){notice(e.message)}}
+async function logout(){try{await api('/api/logout',{});jobs=[];sells=[];orders=[];await reload();location.hash='home';await render()}catch(e){notice(e.message)}}
 const transitions={'Requested':['Pickup scheduled','Cancelled'],'Pickup scheduled':['Picked up','Cancelled'],'Picked up':['Approved on call','Ready for return'],'Approved on call':['Repairing','Ready for return'],'Repairing':['Ready for return'],'Ready for return':['Out for return'],'Out for return':['Delivered']};
 const sellNext={'Requested':['Offer sent','Declined'],'Offer sent':['Inspection scheduled','Purchased','Declined'],'Inspection scheduled':['Purchased','Declined']};
 function jobView(j){return card(j.ref,'<div class="line"><strong>'+esc(j.name)+' · '+esc(j.model)+'</strong><span class="pill">'+esc(j.status)+'</span></div><small>'+esc(new Date(j.created).toLocaleString('en-IN'))+'</small><p class="wrap">'+esc(j.problem)+'</p>'+(j.photo?'<a target="_blank" href="/evidence/'+j.id+'">'+img('/evidence/'+j.id,'phonePic','Reference photo')+'</a>':'')+(j.address?'<p class="muted">'+esc(j.address)+'</p>':'')+(j.landmark?'<p>'+esc(j.landmark)+'</p>':'')+'<p>Pickup & return '+money(j.fee)+(j.estimate!==null?' · Agreed estimate '+money(j.estimate):'')+'</p><div class="actions">'+link('Call '+j.phone,'tel:'+j.phone,'button ghost')+'<a class="button ghost" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query='+j.lat+','+j.lon+'">Open pickup in Maps</a>'+button('Delete','delJob(\''+j.id+'\',\''+esc(j.ref)+'\')','ghost danger')+'</div>'+((transitions[j.status]||[]).length?'<form onsubmit="jobUpdate(event,\''+j.id+'\')"><label>Update status<select name="status" onchange="this.form.querySelector(\'[name=estimate]\').required=this.value===\'Approved on call\'">'+transitions[j.status].map(t=>'<option>'+t+'</option>').join('')+'</select></label>'+(j.status==='Picked up'?field('Estimate approved on call (₹)','estimate','','number','min="0" step="1" required'):'<input type="hidden" name="estimate">')+'<button>Save status</button></form>':''))}
@@ -122,17 +197,52 @@ async function delPhone(id,name){if(!confirm('Delete '+name+' from inventory?'))
 function editor(id){let p=state.phones.find(x=>x.id===id&&x.status!=='Sample')||{name:'',price:'',storage:'',status:'Available',condition:'',photos:[]};photos=[...p.photos];
  return title(id?'Edit listing':'Add a phone',ownerNav()+'<form onsubmit="savePhone(event,\''+(p.id||'')+'\')">'+card('Handset',field('Model name','name',p.name)+field('Storage / variant','storage',p.storage,'text','maxlength="50"')+field('Price (₹)','price',p.price,'number','required min="1" step="1"')+area('Condition, defects and warranty','condition',p.condition)+'<label>Status<select name="status">'+['Available','Reserved','Sold'].map(v=>'<option '+(p.status===v?'selected':'')+'>'+v+'</option>').join('')+'</select></label>')+card('Photos','<p>Select up to 8 photos. The first photo is the cover.</p><div id="previews"></div>'+field('Add photos','upload','','file','accept="image/*" multiple onchange="addPhotos(this)"'))+'<button id="publishPhone">Save listing</button></form>')}
 function previews(){$('previews').innerHTML=photos.map((p,i)=>'<div class="line">'+img(p,'phonePic','Handset photo '+(i+1))+'<div>'+(i?button('Make cover','photos.unshift(photos.splice('+i+',1)[0]);previews()'):'<small>Cover</small>')+' '+button('Remove','photos.splice('+i+',1);previews()')+'</div></div>').join('')}
-async function addPhotos(inp){const target=photos;let save=$('publishPhone');save.disabled=true;inp.disabled=true;try{if(target.length+inp.files.length>8)throw Error('Choose up to eight photos.');for(const f of inp.files){let photo=await photoData(f);let r=await api('/api/upload',{photo});target.push(r.url);if(target===photos&&$('previews'))previews()}}catch(e){notice(e.message)}finally{save.disabled=false;inp.disabled=false;inp.value=''}}
+async function addPhotos(inp,max=8){const target=photos;let save=$('publishPhone');save.disabled=true;inp.disabled=true;try{if(target.length+inp.files.length>max)throw Error('Choose up to '+max+' photos.');for(const f of inp.files){let photo=await photoData(f);let r=await api('/api/upload',{photo});target.push(r.url);if(target===photos&&$('previews'))previews()}}catch(e){notice(e.message)}finally{save.disabled=false;inp.disabled=false;inp.value=''}}
 function savePhone(e,id){return formTask(e,async d=>{await api('/api/phone',{id,name:d.name,condition:d.condition,storage:d.storage,price:+d.price,status:d.status,photos});await reload();location.hash='inventory';notice('Listing saved')})}
-async function render(){let turn=++renderId;const [page='home',id]=location.hash.slice(1).split('/');window.scrollTo(0,0);
- if(['owner','selljobs','inventory','settings','edit'].includes(page)&&!state.admin){app.innerHTML=ownerGate();return}
+function accOrderView(o){
+ const next={'Pending':['Confirmed','Cancelled'],'Confirmed':['Ready','Completed','Cancelled'],'Ready':['Completed','Cancelled']};
+ return card(o.ref,'<div class="line"><strong>'+esc(o.name)+' · '+esc(o.mode==='delivery'?'Doorstep Delivery':'Shop Pickup')+'</strong><span class="pill">'+esc(o.status)+'</span></div><small>'+esc(new Date(o.created).toLocaleString('en-IN'))+'</small><div style="margin:10px 0">'+o.items.map(i=>'<div class="line"><span>'+i.qty+' × '+esc(i.name)+'</span><span>'+money(i.price*i.qty)+'</span></div>').join('')+'</div><p>Total: <strong>'+money(o.total)+'</strong>'+(o.fee?' (includes delivery '+money(o.fee)+')':'')+'</p>'+(o.address?'<p class="muted">'+esc(o.address)+'</p>':'')+(o.landmark?'<p>'+esc(o.landmark)+'</p>':'')+'<div class="actions">'+link('Call '+o.phone,'tel:'+o.phone,'button ghost')+(o.mode==='delivery'&&o.lat!==null?'<a class="button ghost" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query='+o.lat+','+o.lon+'">Open delivery in Maps</a>':'')+button('Delete','delAccOrder(\''+o.id+'\',\''+esc(o.ref)+'\')','ghost danger')+'</div>'+((next[o.status]||[]).length?'<form onsubmit="accOrderUpdate(event,\''+o.id+'\')"><label>Update status<select name="status">'+next[o.status].map(t=>'<option>'+t+'</option>').join('')+'</select></label><button>Save status</button></form>':''))
+}
+function accOrderUpdate(e,id){return formTask(e,async d=>{await api('/api/accorder',{id,status:d.status});await render();notice('Order updated')})}
+async function delAccOrder(id,ref){if(!confirm('Delete order '+ref+'?'))return;try{await api('/api/delorder',{id});orders=orders.filter(o=>o.id!==id);await render();notice('Order deleted')}catch(e){notice(e.message)}}
+function catPage(){
+ const cats=state.categories||[];
+ return title('Accessory categories',ownerNav()+'<form onsubmit="saveCat(event)">'+card(catEdit.id?'Edit category':'Add category',field('Category name','name',catEdit.name,'text','required maxlength="60"')+'<div class="line" style="margin:10px 0">'+(catEdit.image?'<div class="cat-info">'+img(catEdit.image,'cat-thumb','Category image')+button('Remove image','catEdit.image=\'\';render()','ghost danger')+'</div>':'<small class="muted">No image uploaded</small>')+'</div>'+field('Upload category image (optional)','catimg','','file','accept="image/*" onchange="uploadCatImg(this)"')+'<label style="display:flex;align-items:center"><input name="enabled" style="width:auto" type="checkbox" '+(catEdit.enabled?'checked':'')+'>Enabled (visible to customers)</label><div class="actions"><button id="saveCatBtn">'+(catEdit.id?'Update category':'Add category')+'</button>'+(catEdit.id?button('Cancel edit','catEdit={id:\'\',name:\'\',image:\'\',enabled:true};render()'):'')+'</div>')+'</form>'+card('All categories ('+cats.length+')',cats.map((c,i)=>'<div class="cat-row"><div class="cat-info">'+(c.image?img(c.image,'cat-thumb',c.name):'<div class="cat-thumb"></div>')+'<div><strong>'+esc(c.name)+'</strong><br><small>'+(c.enabled?'Enabled':'Disabled')+' · Position '+(i+1)+'</small></div></div><div class="actions" style="margin:0">'+(i>0?button('↑','moveCat(\''+esc(c.id)+'\',-1)'):'')+(i<cats.length-1?button('↓','moveCat(\''+esc(c.id)+'\',1)'):'')+button(c.enabled?'Disable':'Enable','toggleCat(\''+esc(c.id)+'\')')+button('Edit','editCat(\''+esc(c.id)+'\')')+button('Delete','delCat(\''+esc(c.id)+'\',\''+esc(c.name)+'\')','ghost danger')+'</div></div>').join('')))
+}
+async function uploadCatImg(inp){const f=inp.files?.[0];if(!f)return;const btn=$('saveCatBtn');if(btn)btn.disabled=true;inp.disabled=true;try{const photo=await photoData(f,800,0.82);const r=await api('/api/upload',{photo});catEdit.image=r.url;catEdit.name=$('name')?.value||catEdit.name;render()}catch(e){notice(e.message)}finally{if(btn)btn.disabled=false;inp.disabled=false}}
+function editCat(id){const c=(state.categories||[]).find(x=>x.id===id);if(!c)return;catEdit={id:c.id,name:c.name,image:c.image||'',enabled:!!c.enabled};render()}
+function saveCat(e){return formTask(e,async(d,form)=>{const enabled=!!form.querySelector('[name=enabled]').checked;const res=await api('/api/category',{id:catEdit.id,name:d.name,image:catEdit.image,enabled});state.categories=res.categories;catEdit={id:'',name:'',image:'',enabled:true};await render();notice('Category saved')})}
+async function toggleCat(id){const c=(state.categories||[]).find(x=>x.id===id);if(!c)return;try{const res=await api('/api/category',{id:c.id,name:c.name,image:c.image||'',enabled:!c.enabled});state.categories=res.categories;await render();notice(c.name+' '+(!c.enabled?'enabled':'disabled'))}catch(e){notice(e.message)}}
+async function moveCat(id,dir){const ids=(state.categories||[]).map(c=>c.id),i=ids.indexOf(id),j=i+dir;if(i<0||j<0||j>=ids.length)return;[ids[i],ids[j]]=[ids[j],ids[i]];try{const res=await api('/api/reordercat',{order:ids});state.categories=res.categories;await render()}catch(e){notice(e.message)}}
+async function delCat(id,name){if(!confirm('Delete category "'+name+'"?'))return;try{const res=await api('/api/delcat',{id});state.categories=res.categories;if(catEdit.id===id)catEdit={id:'',name:'',image:'',enabled:true};await render();notice('Category deleted')}catch(e){notice(e.message)}}
+function accInventory(){
+ const xs=(state.accessories||[]).filter(a=>a.status!=='Sample'),cats=catMap();
+ return title('Accessories inventory',ownerNav()+'<div class="actions">'+link('Add accessory','#accedit')+link('Manage categories','#categories','button ghost')+'</div>'+card('Accessories ('+xs.length+')',xs.length?xs.map(a=>'<div class="line"><div class="cat-info">'+img(a.photos[0],'cat-thumb',a.name)+'<div><strong>'+esc(a.name)+'</strong> · '+money(a.price)+'<br><small>'+esc(cats.get(a.categoryId)?.name||'Uncategorized')+' · Stock: '+a.stock+(a.featured?' · Featured':'')+'</small></div></div><div class="actions" style="margin:0">'+link('Edit','#accedit/'+a.id,'button ghost')+button('Delete','delAcc(\''+a.id+'\',\''+esc(a.name)+'\')','ghost danger')+'</div></div>').join(''):'<p>Add your first accessory listing to replace the sample items.</p>'))
+}
+async function delAcc(id,name){if(!confirm('Delete '+name+' from accessories?'))return;try{await api('/api/delacc',{id});await reload();await render();notice('Accessory deleted')}catch(e){notice(e.message)}}
+function accEditor(id){
+ const cats=state.categories||[];
+ let a=(state.accessories||[]).find(x=>x.id===id&&x.status!=='Sample')||{name:'',categoryId:cats[0]?.id||'',brand:'',price:'',mrp:'',stock:5,featured:false,description:'',photos:[]};
+ photos=[...a.photos];
+ return title(id?'Edit accessory':'Add accessory',ownerNav()+'<form onsubmit="saveAcc(event,\''+(a.id||'')+'\')">'+card('Accessory details',field('Product name','name',a.name,'text','required maxlength="100"')+'<label>Category<select name="categoryId" required>'+cats.map(c=>'<option value="'+esc(c.id)+'" '+(a.categoryId===c.id?'selected':'')+'>'+esc(c.name)+(c.enabled?'':' (Disabled)')+'</option>').join('')+'</select></label>'+field('Brand (optional)','brand',a.brand,'text','maxlength="60"')+'<div class="grid">'+field('Selling price (₹)','price',a.price,'number','required min="1" step="1"')+field('MRP (optional ₹)','mrp',a.mrp??'','number','min="1" step="1"')+'</div>'+field('Stock quantity','stock',a.stock,'number','required min="0" max="100000" step="1"')+area('Description & compatibility','description',a.description,'required maxlength="1200"')+'<label style="display:flex;align-items:center"><input name="featured" style="width:auto" type="checkbox" '+(a.featured?'checked':'')+'>Feature on homepage</label>')+card('Photos','<p>Select up to 6 photos. The first photo is the cover.</p><div id="previews"></div>'+field('Add photos','upload','','file','accept="image/*" multiple onchange="addPhotos(this,6)"'))+'<button id="publishPhone">Save accessory</button></form>');
+}
+function saveAcc(e,id){return formTask(e,async(d,form)=>{const featured=!!form.querySelector('[name=featured]').checked;await api('/api/acc',{id,name:d.name,categoryId:d.categoryId,brand:d.brand,price:+d.price,mrp:d.mrp?+d.mrp:null,stock:+d.stock,featured,description:d.description,photos});await reload();location.hash='accinventory';notice('Accessory saved')})}
+async function render(){let turn=++renderId;map=null;const [page='home',id]=location.hash.slice(1).split('/');window.scrollTo(0,0);
+ if(['owner','selljobs','accorders','inventory','accinventory','accedit','categories','settings','edit'].includes(page)&&!state.admin){app.innerHTML=ownerGate();return}
  if(page==='phones'){app.innerHTML=title('Used phones in Pachora',field('Find a phone','query','','search','oninput="list()" placeholder="Search model or storage"')+'<label style="display:flex;align-items:center"><input id="avail" style="width:auto" type="checkbox" onchange="list()">Available only</label><div id="matches"></div>'+(sample()?'<p class="sample">Illustrative sample collection</p>':''));list()}
  else if(page==='phone')app.innerHTML=phoneView(id);
+ else if(page==='accessories'){app.innerHTML=accessoriesPage(id);accFilter()}
+ else if(page==='acc')app.innerHTML=accView(id);
+ else if(page==='cart'){app.innerHTML=cartPage()}
  else if(page==='repair'){token=crypto.randomUUID();app.innerHTML=booking();initMap(null)}
  else if(page==='sell'){resetSell();renderSell()}
  else if(page==='settings'){app.innerHTML=prefs();initMap(state.settings.lat===null?null:[state.settings.lat,state.settings.lon],state.settings.address||'')}
  else if(page==='inventory')app.innerHTML=inventory();
  else if(page==='edit'){app.innerHTML=editor(id);previews()}
+ else if(page==='accinventory')app.innerHTML=accInventory();
+ else if(page==='accedit'){app.innerHTML=accEditor(id);previews()}
+ else if(page==='categories'){app.innerHTML=catPage()}
+ else if(page==='accorders'){app.innerHTML=title('Accessory orders',ownerNav()+'<p>Loading orders…</p>');try{orders=await api('/api/orders');if(turn===renderId)app.innerHTML=title('Accessory orders',ownerNav()+(orders.length?orders.map(accOrderView).join(''):card('No accessory orders yet','<p>Customer accessory orders will appear here.</p>')))}catch(e){notice(e.message)}}
  else if(page==='selljobs'){app.innerHTML=title('Sell requests',ownerNav()+'<p>Loading requests…</p>');try{sells=await api('/api/sells');if(turn===renderId)app.innerHTML=title('Sell requests',ownerNav()+(sells.length?sells.map(sellView).join(''):card('No sell requests yet','<p>Customer sell-phone submissions will appear here.</p>')))}catch(e){notice(e.message)}}
  else if(page==='owner'){app.innerHTML=title('Repair requests',ownerNav()+'<p>Loading requests…</p>');try{jobs=await api('/api/jobs');if(turn===renderId)app.innerHTML=title('Repair requests',ownerNav()+(!state.settings.phone?card('Set up the shop',link('Add WhatsApp, pickup fee and shop pin','#settings','link')):'')+(jobs.length?jobs.map(jobView).join(''):card('No requests yet','<p>Customer repair bookings will appear here.</p>')))}catch(e){notice(e.message)}}
  else app.innerHTML=home();

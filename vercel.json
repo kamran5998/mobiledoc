@@ -4,7 +4,7 @@
   "outputDirectory": "public",
   "rewrites": [
     {
-      "source": "/api/:action(catalog|login|logout|book|jobs|settings|upload|phone|job|delphone|deljob|sell|sells|selljob|delsell)",
+      "source": "/api/:action(catalog|login|logout|book|jobs|settings|upload|phone|job|delphone|deljob|sell|sells|selljob|delsell|category|reordercat|delcat|acc|delacc|order|orders|accorder|delorder)",
       "destination": "/api/service?route=api/:action"
     },
     {

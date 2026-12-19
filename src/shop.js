@@ -1,7 +1,33 @@
 const initial={name:'MobileDock',phone:'',lat:null,lon:null,fee:null};
-const examples=[
- ['iphone13','iPhone 13','128 GB','hero'],['iphone12','iPhone 12 Pro','128 GB','iphone12'],['galaxy','Samsung Galaxy S21','128 GB','galaxy-s21'],['oneplus','OnePlus 9','128 GB','oneplus9'],['pixel','Google Pixel 6','128 GB','pixel6']
-].map(([id,name,storage,img],i)=>({id,name,storage,price:[24500,29500,18500,16000,17500][i],condition:'Illustrative listing',photos:['/img/'+img+'.webp'],status:'Sample'}));
+const defaultCategories=[
+ ['chargers','Chargers','/img/acc-charger.jpg'],
+ ['cables','Charging Cables','/img/acc-charger.jpg'],
+ ['earbuds','Earbuds','/img/acc-earbuds.jpg'],
+ ['headphones','Headphones','/img/acc-earbuds.jpg'],
+ ['neckbands','Neckbands','/img/acc-earbuds.jpg'],
+ ['speakers','Bluetooth Speakers','/img/acc-powerbank.jpg'],
+ ['covers','Mobile Covers','/img/acc-cover.jpg'],
+ ['tempered-glass','Tempered Glass','/img/acc-cover.jpg'],
+ ['power-banks','Power Banks','/img/acc-powerbank.jpg'],
+ ['smart-watches','Smart Watches','/img/acc-watch.jpg'],
+ ['holders','Mobile Holders','/img/acc-cover.jpg'],
+ ['otg-adapters','OTG and Adapters','/img/acc-charger.jpg'],
+ ['memory-cards','Memory Cards','/img/acc-powerbank.jpg'],
+ ['screen-protectors','Screen Protectors','/img/acc-cover.jpg'],
+ ['other','Other Accessories','/img/acc-watch.jpg']
+].map(([id,name,image],i)=>({id,name,image,enabled:true,order:i}));
+const sampleAccs=[
+ ['sample-charger','33W GaN Fast Charger + Cable','chargers','MobileDock Select',899,1299,'Dual-port USB-C PD fast charger with braided cable included.','/img/acc-charger.jpg',true],
+ ['sample-earbuds','ANC Wireless Earbuds','earbuds','MobileDock Select',1499,2199,'Active noise cancellation, 30h battery case, Type-C fast charge.','/img/acc-earbuds.jpg',true],
+ ['sample-powerbank','10000mAh Slim Power Bank','power-banks','MobileDock Select',1199,1699,'22.5W dual-output fast charging power bank with LED battery indicator.','/img/acc-powerbank.jpg',true],
+ ['sample-watch','AMOLED Calling Smart Watch','smart-watches','MobileDock Select',1999,2999,'1.43" AMOLED display, Bluetooth calling, IP68 water resistance.','/img/acc-watch.jpg',true],
+ ['sample-cover','MagSafe Matte Case + Glass','covers','MobileDock Select',399,599,'Shockproof frosted back cover paired with edge-to-edge tempered glass.','/img/acc-cover.jpg',false]
+].map(([id,name,categoryId,brand,price,mrp,description,img,featured])=>({id,name,categoryId,brand,price,mrp,stock:1,featured,description,photos:[img],status:'Sample'}));
+async function getCategories(b){
+ let cats=await read(b,'shop/categories',null);
+ if(!Array.isArray(cats)||!cats.length){cats=defaultCategories.map(c=>({...c}));await write(b,'shop/categories',cats)}
+ return cats.sort((a,c)=>(a.order??0)-(c.order??0));
+}
 const reply=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 function requireThat(ok,message,status=400){if(!ok)throw Object.assign(new Error(message),{status})}
 const clean=(v,max)=>typeof v==='string'?v.trim().slice(0,max):'';
@@ -23,7 +49,10 @@ export async function api(req,env,path){
  const b=env.BUCKET;requireThat(b,'Shop storage unavailable',503);
  const admin=env.admin;
  const cfg=await read(b,'shop/settings',initial);
- if(path==='/api/catalog'&&req.method==='GET'){let phones=await entries(b,'phones/');return reply({settings:cfg,phones:phones.length?phones.sort((a,b)=>b.updated.localeCompare(a.updated)):examples,admin})}
+const examples=[
+ ['iphone13','iPhone 13','128 GB','hero'],['iphone12','iPhone 12 Pro','128 GB','iphone12'],['galaxy','Samsung Galaxy S21','128 GB','galaxy-s21'],['oneplus','OnePlus 9','128 GB','oneplus9'],['pixel','Google Pixel 6','128 GB','pixel6']
+].map(([id,name,storage,img],i)=>({id,name,storage,price:[24500,29500,18500,16000,17500][i],condition:'Illustrative listing',photos:['/img/'+img+'.webp'],status:'Sample'}));
+ if(path==='/api/catalog'&&req.method==='GET'){let [phones,cats,accs]=await Promise.all([entries(b,'phones/'),getCategories(b),entries(b,'accessories/')]);return reply({settings:cfg,phones:phones.length?phones.sort((a,b)=>b.updated.localeCompare(a.updated)):examples,categories:cats,accessories:accs.length?accs.sort((a,b)=>b.updated.localeCompare(a.updated)):sampleAccs,admin})}
  if(path==='/api/book'&&req.method==='POST'){
  let d=await body(req,2800000),name=clean(d.name,100),phone=clean(d.phone,20),model=clean(d.model,120),problem=clean(d.problem,1400);
  requireThat(cfg.fee!==null&&coords(cfg.lat,cfg.lon),'Pickup settings are being configured',409);requireThat(d.fee===cfg.fee,'Pickup fee has changed. Refresh to confirm the new fee.',409);
@@ -46,10 +75,34 @@ export async function api(req,env,path){
  const accessories=Array.isArray(d.accessories)?d.accessories.map(x=>clean(x,40)).filter(Boolean).slice(0,5):[];
  await write(b,k,{id,ref,name,phone,brand,model,ram,storage,color,year,expectedPrice,condition:d.condition,issues,accessories,notes:clean(d.notes,1000),photos:photoUrls,lat:d.lat,lon:d.lon,address:clean(d.address,300),landmark:clean(d.landmark,240),status:'Requested',offer:null,updated:new Date().toISOString(),created:new Date().toISOString()},{onlyIf:{etagDoesNotMatch:'*'}});return reply({ref},201)
  }
+ if(path==='/api/order'&&req.method==='POST'){
+ let d=await body(req,80000),name=clean(d.name,100),phone=clean(d.phone,20),mode=d.mode==='delivery'?'delivery':'pickup';
+ requireThat(name&&/^\d{10}$/.test(phone),'Enter your name and 10-digit mobile number');
+ requireThat(Array.isArray(d.items)&&d.items.length>=1&&d.items.length<=25,'Your cart is empty');
+ requireThat(/^[a-f0-9-]{36}$/.test(d.token),'Reload the checkout form');
+ const id=d.token,ref='O-'+id.slice(0,8).toUpperCase(),k='orders/'+id;let prior=await read(b,k,null);if(prior)return reply({ref});
+ let lat=null,lon=null,fee=0;
+ if(mode==='delivery'){
+  requireThat(cfg.fee!==null&&coords(cfg.lat,cfg.lon),'Delivery settings are being configured',409);
+  requireThat(coords(d.lat,d.lon),'Select your delivery location on the map');
+  requireThat(distance(cfg.lat,cfg.lon,d.lat,d.lon)<=30,'Delivery is available within 30 km of the shop');
+  lat=d.lat;lon=d.lon;fee=cfg.fee;
+ }
+ const liveAccs=await entries(b,'accessories/'),byId=new Map(liveAccs.map(a=>[a.id,a]));
+ const orderItems=[];let subtotal=0;
+ for(const it of d.items){
+  const qty=Number(it.qty);requireThat(Number.isSafeInteger(qty)&&qty>=1&&qty<=20,'Invalid item quantity');
+  const item=byId.get(it.id);requireThat(item,'One or more items are no longer available',409);
+  requireThat(item.status==='In Stock'&&item.stock>=qty,item.name+' does not have enough stock',409);
+  orderItems.push({id:item.id,name:item.name,price:item.price,qty,photo:item.photos?.[0]||''});subtotal+=item.price*qty;
+ }
+ await write(b,k,{id,ref,name,phone,mode,lat,lon,address:clean(d.address,300),landmark:clean(d.landmark,240),items:orderItems,subtotal,fee,total:subtotal+fee,status:'Pending',updated:new Date().toISOString(),created:new Date().toISOString()},{onlyIf:{etagDoesNotMatch:'*'}});return reply({ref},201)
+ }
  if(path.startsWith('/media/')||path.startsWith('/evidence/')||path.startsWith('/sellphoto/')){if(!path.startsWith('/media/'))requireThat(admin,'Owner access required',403);requireThat(/^\/(media|evidence|sellphoto)\/[\da-f-]{36}$/.test(path),'Photo not found',404);let f=await b.get(path.slice(1));requireThat(f,'Photo not found',404);return new Response(f.body,{headers:{'Content-Type':f.httpMetadata.contentType,'Cache-Control':admin?'private, no-store':'public, max-age=86400','X-Content-Type-Options':'nosniff'}})}
  requireThat(admin,'Owner access required',403);
  if(path==='/api/jobs'&&req.method==='GET')return reply((await entries(b,'jobs/')).sort((a,c)=>c.created.localeCompare(a.created)));
  if(path==='/api/sells'&&req.method==='GET')return reply((await entries(b,'sells/')).sort((a,c)=>c.created.localeCompare(a.created)));
+ if(path==='/api/orders'&&req.method==='GET')return reply((await entries(b,'orders/')).sort((a,c)=>c.created.localeCompare(a.created)));
  requireThat(req.method==='POST','Unsupported method',405);
  if(path==='/api/upload'){let d=await body(req,2800000);let f=imgData(d.photo),id=uuid();await b.put('media/'+id,f.buf,{httpMetadata:{contentType:f.type}});return reply({url:'/media/'+id})}
  let d=await body(req);
@@ -81,5 +134,74 @@ export async function api(req,env,path){
  requireThat(/^[\da-f-]{36}$/.test(d.id),'Invalid request');const s=await read(b,'sells/'+d.id,null);requireThat(s,'Sell request not found',404);await b.del('sells/'+d.id);
  for(const u of s.photos||[])if(/^\/sellphoto\/[\da-f-]{36}$/.test(u))await b.del(u.slice(1));
  return reply({ok:true})
+ }
+ if(path==='/api/category'){
+ const cats=await getCategories(b),name=clean(d.name,60),imgUrl=clean(d.image,120);
+ requireThat(name,'Enter a category name');
+ requireThat(!imgUrl||/^(\/media\/[\da-f-]{36}|\/img\/[a-z0-9-]+\.(png|webp|jpg))$/.test(imgUrl),'Invalid category image');
+ const id=clean(d.id,60);
+ if(id){
+  const idx=cats.findIndex(c=>c.id===id);requireThat(idx>=0,'Category not found',404);
+  const oldImg=cats[idx].image;
+  cats[idx]={...cats[idx],name,image:imgUrl,enabled:d.enabled!==false};
+  await write(b,'shop/categories',cats);
+  if(oldImg&&oldImg!==imgUrl&&/^\/media\/[\da-f-]{36}$/.test(oldImg)){
+   const used=new Set([...cats.map(c=>c.image),...(await entries(b,'phones/')).flatMap(p=>p.photos||[]),...(await entries(b,'accessories/')).flatMap(a=>a.photos||[])]);
+   if(!used.has(oldImg))await b.del(oldImg.slice(1));
+  }
+ }else{
+  requireThat(!cats.some(c=>c.name.toLowerCase()===name.toLowerCase()),'Category already exists');
+  cats.push({id:uuid(),name,image:imgUrl,enabled:d.enabled!==false,order:cats.length});
+  await write(b,'shop/categories',cats);
+ }
+ return reply({ok:true,categories:cats})
+ }
+ if(path==='/api/reordercat'){
+ const cats=await getCategories(b),order=Array.isArray(d.order)?d.order:[];
+ const map=new Map(cats.map(c=>[c.id,c])),next=[];
+ for(const id of order)if(map.has(id)){next.push({...map.get(id),order:next.length});map.delete(id)}
+ for(const c of map.values())next.push({...c,order:next.length});
+ await write(b,'shop/categories',next);return reply({ok:true,categories:next})
+ }
+ if(path==='/api/delcat'){
+ const cats=await getCategories(b),id=clean(d.id,60),idx=cats.findIndex(c=>c.id===id);
+ requireThat(idx>=0,'Category not found',404);
+ const accs=await entries(b,'accessories/'),inUse=accs.filter(a=>a.categoryId===id).length;
+ requireThat(inUse===0,'Cannot delete category used by '+inUse+' accessory listing(s). Reassign or delete them first.',409);
+ const [removed]=cats.splice(idx,1);const reordered=cats.map((c,i)=>({...c,order:i}));
+ await write(b,'shop/categories',reordered);
+ if(removed.image&&/^\/media\/[\da-f-]{36}$/.test(removed.image)){
+  const used=new Set([...reordered.map(c=>c.image),...(await entries(b,'phones/')).flatMap(p=>p.photos||[]),...accs.flatMap(a=>a.photos||[])]);
+  if(!used.has(removed.image))await b.del(removed.image.slice(1));
+ }
+ return reply({ok:true,categories:reordered})
+ }
+ if(path==='/api/acc'){
+ requireThat(!d.id||/^[a-f0-9-]{36}$/.test(d.id),'Invalid accessory');
+ const cats=await getCategories(b),catId=clean(d.categoryId,60);requireThat(cats.some(c=>c.id===catId),'Select a valid category');
+ let id=d.id||uuid(),name=clean(d.name,100),brand=clean(d.brand,60),description=clean(d.description,1200),price=Number(d.price),mrp=d.mrp?Number(d.mrp):null,stock=Number(d.stock);
+ requireThat(name&&description&&Number.isSafeInteger(price)&&price>0&&price<=10000000,'Check accessory name, price and description');
+ requireThat(mrp===null||(Number.isSafeInteger(mrp)&&mrp>=price&&mrp<=10000000),'MRP must be greater than or equal to selling price');
+ requireThat(Number.isSafeInteger(stock)&&stock>=0&&stock<=100000,'Enter valid stock quantity');
+ requireThat(Array.isArray(d.photos)&&d.photos.length>=1&&d.photos.length<=6&&d.photos.every(p=>/^\/media\/[\da-f-]{36}$/.test(p)),'Upload 1–6 photos');
+ const record={id,name,categoryId:catId,brand,price,mrp,stock,status:stock>0?'In Stock':'Out of Stock',featured:!!d.featured,description,photos:d.photos,updated:new Date().toISOString()};
+ if(d.id)requireThat(await b.head('accessories/'+id),'Accessory not found',404);
+ await write(b,'accessories/'+id,record);return reply({ok:true})
+ }
+ if(path==='/api/delacc'){
+ requireThat(/^[\da-f-]{36}$/.test(d.id),'Invalid accessory');const target=await read(b,'accessories/'+d.id,null);requireThat(target,'Accessory not found',404);await b.del('accessories/'+d.id);
+ const cats=await getCategories(b);
+ const used=new Set([...cats.map(c=>c.image),...(await entries(b,'phones/')).flatMap(p=>p.photos||[]),...(await entries(b,'accessories/')).flatMap(a=>a.photos||[])]);
+ for(const u of target.photos||[])if(/^\/media\/[\da-f-]{36}$/.test(u)&&!used.has(u))await b.del(u.slice(1));
+ return reply({ok:true})
+ }
+ if(path==='/api/accorder'){
+ requireThat(/^[\da-f-]{36}$/.test(d.id),'Invalid order');const obj=await b.get('orders/'+d.id);requireThat(obj,'Order not found',404);let o=await obj.json();
+ const next={'Pending':['Confirmed','Cancelled'],'Confirmed':['Ready','Completed','Cancelled'],'Ready':['Completed','Cancelled']};
+ requireThat(next[o.status]?.includes(d.status),'Order changed. Refresh the dashboard.',409);
+ o.status=d.status;o.updated=new Date().toISOString();requireThat(await write(b,'orders/'+d.id,o,{onlyIf:{etagMatches:obj.etag}}),'Order changed. Refresh and retry.',409);return reply({ok:true})
+ }
+ if(path==='/api/delorder'){
+ requireThat(/^[\da-f-]{36}$/.test(d.id),'Invalid order');const o=await read(b,'orders/'+d.id,null);requireThat(o,'Order not found',404);await b.del('orders/'+d.id);return reply({ok:true})
  }return reply({error:'Not found'},404)
 }
