@@ -1,4 +1,6 @@
-const initial={name:'MobileDock',phone:'',lat:null,lon:null,fee:null};
+const initial={name:'MobileDock',phone:'',shopNo:'',street:'',area:'',city:'',district:'',state:'',address:'',lat:null,lon:null,fee:null};
+const shopReady=cfg=>Boolean(cfg.address||(cfg.area&&cfg.city&&cfg.district)||coords(cfg.lat,cfg.lon));
+const shopOrigin=cfg=>coords(cfg.lat,cfg.lon)?[cfg.lat,cfg.lon]:[20.667,75.351];
 const defaultCategories=[
  ['chargers','Chargers','/img/acc-charger.jpg'],
  ['cables','Charging Cables','/img/acc-charger.jpg'],
@@ -55,19 +57,19 @@ const examples=[
  if(path==='/api/catalog'&&req.method==='GET'){let [phones,cats,accs]=await Promise.all([entries(b,'phones/'),getCategories(b),entries(b,'accessories/')]);return reply({settings:cfg,phones:phones.length?phones.sort((a,b)=>b.updated.localeCompare(a.updated)):examples,categories:cats,accessories:accs.length?accs.sort((a,b)=>b.updated.localeCompare(a.updated)):sampleAccs,admin})}
  if(path==='/api/book'&&req.method==='POST'){
  let d=await body(req,2800000),name=clean(d.name,100),phone=clean(d.phone,20),model=clean(d.model,120),problem=clean(d.problem,1400);
- requireThat(cfg.fee!==null&&coords(cfg.lat,cfg.lon),'Pickup settings are being configured',409);requireThat(d.fee===cfg.fee,'Pickup fee has changed. Refresh to confirm the new fee.',409);
- requireThat(name&&/^\d{10}$/.test(phone)&&model&&problem,'Enter your name, 10-digit mobile number, model and problem');requireThat(coords(d.lat,d.lon),'Select your pickup point');requireThat(distance(cfg.lat,cfg.lon,d.lat,d.lon)<=30,'Pickup is available within 30 km of the shop');
+ requireThat(cfg.fee!==null&&shopReady(cfg),'Pickup settings are being configured',409);requireThat(d.fee===cfg.fee,'Pickup fee has changed. Refresh to confirm the new fee.',409);
+ requireThat(name&&/^\d{10}$/.test(phone)&&model&&problem,'Enter your name, 10-digit mobile number, model and problem');requireThat(coords(d.lat,d.lon),'Select your pickup point');const [sLat,sLon]=shopOrigin(cfg);requireThat(distance(sLat,sLon,d.lat,d.lon)<=30,'Pickup is available within 30 km of the shop');
  requireThat(/^[a-f0-9-]{36}$/.test(d.token),'Reload the booking form');const id=d.token,ref='R-'+id.slice(0,8).toUpperCase(),k='jobs/'+id;let prior=await read(b,k,null);if(prior)return reply({ref});
  if(d.photo){const f=imgData(d.photo);await b.put('evidence/'+id,f.buf,{httpMetadata:{contentType:f.type},onlyIf:{etagDoesNotMatch:'*'}})}
  await write(b,k,{id,ref,name,phone,model,problem,lat:d.lat,lon:d.lon,address:clean(d.address,300),landmark:clean(d.landmark,240),photo:!!d.photo,fee:cfg.fee,status:'Requested',estimate:null,updated:new Date().toISOString(),created:new Date().toISOString()},{onlyIf:{etagDoesNotMatch:'*'}});return reply({ref},201)
  }
  if(path==='/api/sell'&&req.method==='POST'){
  let d=await body(req,2800000),name=clean(d.name,100),phone=clean(d.phone,20),brand=clean(d.brand,60),model=clean(d.model,120),ram=clean(d.ram,30),storage=clean(d.storage,30),color=clean(d.color,50),year=clean(String(d.year??''),12),expectedPrice=Number(d.expectedPrice);
- requireThat(coords(cfg.lat,cfg.lon),'Pickup settings are being configured',409);
+ requireThat(shopReady(cfg),'Pickup settings are being configured',409);
  requireThat(brand&&model&&ram&&storage&&color&&year&&Number.isSafeInteger(expectedPrice)&&expectedPrice>=500&&expectedPrice<=10000000,'Complete all device details and enter a valid expected price');
  requireThat(['Like New','Good','Fair','Needs Repair'].includes(d.condition),'Select device condition');
  requireThat(Array.isArray(d.photos)&&d.photos.length>=1&&d.photos.length<=4,'Upload 1–4 phone photos');
- requireThat(name&&/^\d{10}$/.test(phone),'Enter your name and 10-digit mobile number');requireThat(coords(d.lat,d.lon),'Select your pickup point');requireThat(distance(cfg.lat,cfg.lon,d.lat,d.lon)<=30,'Pickup is available within 30 km of the shop');
+ requireThat(name&&/^\d{10}$/.test(phone),'Enter your name and 10-digit mobile number');requireThat(coords(d.lat,d.lon),'Select your pickup point');const [sLat,sLon]=shopOrigin(cfg);requireThat(distance(sLat,sLon,d.lat,d.lon)<=30,'Pickup is available within 30 km of the shop');
  requireThat(/^[a-f0-9-]{36}$/.test(d.token),'Reload the selling form');const id=d.token,ref='S-'+id.slice(0,8).toUpperCase(),k='sells/'+id;let prior=await read(b,k,null);if(prior)return reply({ref});
  const files=d.photos.map(imgData),photoUrls=[];
  for(const f of files){const pid=uuid();await b.put('sellphoto/'+pid,f.buf,{httpMetadata:{contentType:f.type},onlyIf:{etagDoesNotMatch:'*'}});photoUrls.push('/sellphoto/'+pid)}
@@ -83,9 +85,9 @@ const examples=[
  const id=d.token,ref='O-'+id.slice(0,8).toUpperCase(),k='orders/'+id;let prior=await read(b,k,null);if(prior)return reply({ref});
  let lat=null,lon=null,fee=0;
  if(mode==='delivery'){
-  requireThat(cfg.fee!==null&&coords(cfg.lat,cfg.lon),'Delivery settings are being configured',409);
+  requireThat(cfg.fee!==null&&shopReady(cfg),'Delivery settings are being configured',409);
   requireThat(coords(d.lat,d.lon),'Select your delivery location on the map');
-  requireThat(distance(cfg.lat,cfg.lon,d.lat,d.lon)<=30,'Delivery is available within 30 km of the shop');
+  const [sLat,sLon]=shopOrigin(cfg);requireThat(distance(sLat,sLon,d.lat,d.lon)<=30,'Delivery is available within 30 km of the shop');
   lat=d.lat;lon=d.lon;fee=cfg.fee;
  }
  const liveAccs=await entries(b,'accessories/'),byId=new Map(liveAccs.map(a=>[a.id,a]));
@@ -106,7 +108,15 @@ const examples=[
  requireThat(req.method==='POST','Unsupported method',405);
  if(path==='/api/upload'){let d=await body(req,2800000);let f=imgData(d.photo),id=uuid();await b.put('media/'+id,f.buf,{httpMetadata:{contentType:f.type}});return reply({url:'/media/'+id})}
  let d=await body(req);
- if(path==='/api/settings'){let name=clean(d.name,80),phone=clean(d.phone,16);requireThat(name&&/^[1-9]\d{7,14}$/.test(phone)&&coords(d.lat,d.lon)&&Number.isSafeInteger(d.fee)&&d.fee>=0&&d.fee<=100000,'Check shop name, WhatsApp number with country code, shop pin and fee');await write(b,'shop/settings',{name,phone,lat:d.lat,lon:d.lon,address:clean(d.address,300),fee:d.fee});return reply({ok:true})}
+ if(path==='/api/settings'){
+  const name=clean(d.name,80),phone=clean(d.phone,16),fee=Number(d.fee),shopNo=clean(d.shopNo,120),street=clean(d.street,120),area=clean(d.area,120),city=clean(d.city,80),district=clean(d.district,80),stateName=clean(d.state,80);
+  requireThat(name&&/^[1-9]\d{7,14}$/.test(phone)&&area&&city&&district&&Number.isSafeInteger(fee)&&fee>=0&&fee<=100000,'Check shop name, WhatsApp number, area, city, district and fee');
+  const address=[shopNo,street,area,city,district,stateName].filter(Boolean).join(', ');
+  const lat=coords(d.lat,d.lon)?d.lat:(coords(cfg.lat,cfg.lon)?cfg.lat:null);
+  const lon=coords(d.lat,d.lon)?d.lon:(coords(cfg.lat,cfg.lon)?cfg.lon:null);
+  await write(b,'shop/settings',{name,phone,shopNo,street,area,city,district,state:stateName,address,lat,lon,fee});
+  return reply({ok:true})
+ }
  if(path==='/api/phone'){
  requireThat(!d.id||/^[a-f0-9-]{36}$/.test(d.id),'Invalid listing');let id=d.id||uuid(),name=clean(d.name,100),condition=clean(d.condition,1200);requireThat(name&&condition&&Number.isSafeInteger(d.price)&&d.price>0&&d.price<=10000000&&['Available','Reserved','Sold'].includes(d.status),'Check model, price, status and condition');requireThat(Array.isArray(d.photos)&&d.photos.length>=1&&d.photos.length<=8&&d.photos.every(p=>/^\/media\/[\da-f-]{36}$/.test(p)),'Upload 1–8 photos');
  const record={id,name,storage:clean(d.storage,50),condition,price:d.price,status:d.status,photos:d.photos,updated:new Date().toISOString()};if(d.id)requireThat(await b.head('phones/'+id),'Listing not found',404);await write(b,'phones/'+id,record);return reply({ok:true})

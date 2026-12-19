@@ -16,7 +16,7 @@ try{
  await start();await call('/',undefined,200);await call('/api/jobs',undefined,403);
  await call('/api/login',{password:'wrong'},401);
  cookie=(await call('/api/login',{password:pw},200)).headers.get('set-cookie').split(';')[0];
- await call('/api/settings',{name:'Test shop',phone:'919999999999',lat:20.66,lon:75.35,fee:75},200,true);
+ await call('/api/settings',{name:'Test shop',phone:'919999999999',shopNo:'Shop 5, City Plaza',street:'Station Road',area:'Main Market',city:'Pachora',district:'Jalgaon',state:'Maharashtra',fee:75},200,true);
  let photo='data:image/webp;base64,'+(await readFile('public/img/hero.webp')).toString('base64');
  let {url}=await(await call('/api/upload',{photo},200,true)).json();
  await call('/api/phone',{name:'Test phone',storage:'128 GB',price:8000,condition:'Light wear',status:'Available',photos:[url]},200,true);
@@ -24,7 +24,7 @@ try{
  await call('/api/book',{...d,lat:23},400);await call('/api/book',d,201);await call('/api/book',d,200);
  for(const status of ['Pickup scheduled','Picked up','Approved on call','Repairing','Ready for return','Out for return','Delivered'])await call('/api/job',{id:d.token,status,estimate:900},200,true);
  await stop();await start();let jobs=await(await call('/api/jobs',undefined,200,true)).json();assert.equal(jobs.length,1);assert.equal(jobs[0].status,'Delivered');assert.equal(jobs[0].estimate,900);
- assert.equal((await(await call('/api/catalog',undefined,200)).json()).phones[0].name,'Test phone');
+ let afterRestart=await(await call('/api/catalog',undefined,200)).json();assert.equal(afterRestart.phones[0].name,'Test phone');assert.equal(afterRestart.settings.area,'Main Market');assert.equal(afterRestart.settings.city,'Pachora');assert.equal(afterRestart.settings.district,'Jalgaon');
  await call(url,undefined,200);await call('/evidence/'+d.token,undefined,403);await call('/evidence/'+d.token,undefined,200,true);
  let sellToken=crypto.randomUUID();
  await call('/api/sell',{token:sellToken,brand:'Samsung',model:'Galaxy S23',ram:'8 GB',storage:'256 GB',color:'Phantom Black',year:'2023',expectedPrice:38000,condition:'Good',issues:['Light scratches'],accessories:['Original Box'],notes:'Single owner',photos:[photo],name:'Sell user',phone:'9888888888',landmark:'Station Road',address:'Station Road, Pachora',lat:20.66,lon:75.35},201);

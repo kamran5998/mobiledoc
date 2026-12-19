@@ -1,4 +1,4 @@
-const CACHE='mobiledock-v3';
+const CACHE='mobiledock-v4';
 const SHELL=['/','/index.html','/style.css','/app.js','/map.js','/manifest.webmanifest','/icon-192.png','/icon-512.png','/img/acc-charger.jpg','/img/acc-earbuds.jpg','/img/acc-powerbank.jpg','/img/acc-watch.jpg','/img/acc-cover.jpg'];
 self.addEventListener('install',e=>{
  e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting()));
