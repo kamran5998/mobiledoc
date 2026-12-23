@@ -1,4 +1,4 @@
-const initial={name:'MobileDock',phone:'',shopNo:'',street:'',area:'',city:'',district:'',state:'',address:'',lat:null,lon:null,fee:null};
+const initial={name:'MobileDock',phone:'918857969687',shopNo:'',street:'',area:'',city:'',district:'',state:'',address:'',lat:null,lon:null,fee:null};
 const shopReady=cfg=>Boolean(cfg.address||(cfg.area&&cfg.city&&cfg.district)||coords(cfg.lat,cfg.lon));
 const shopOrigin=cfg=>coords(cfg.lat,cfg.lon)?[cfg.lat,cfg.lon]:[20.667,75.351];
 const defaultCategories=[
@@ -77,6 +77,23 @@ const examples=[
  const accessories=Array.isArray(d.accessories)?d.accessories.map(x=>clean(x,40)).filter(Boolean).slice(0,5):[];
  await write(b,k,{id,ref,name,phone,brand,model,ram,storage,color,year,expectedPrice,condition:d.condition,issues,accessories,notes:clean(d.notes,1000),photos:photoUrls,lat:d.lat,lon:d.lon,address:clean(d.address,300),landmark:clean(d.landmark,240),status:'Requested',offer:null,updated:new Date().toISOString(),created:new Date().toISOString()},{onlyIf:{etagDoesNotMatch:'*'}});return reply({ref},201)
  }
+ if(path==='/api/buy'&&req.method==='POST'){
+ let d=await body(req,80000),name=clean(d.name,100),phone=clean(d.phone,20),mode=d.mode==='delivery'?'delivery':'pickup',phoneId=clean(d.phoneId,60);
+ requireThat(/^[a-f0-9-]{36}$/.test(phoneId),'This phone is not available for purchase');
+ requireThat(name&&/^\d{10}$/.test(phone),'Enter your name and 10-digit mobile number');
+ requireThat(/^[a-f0-9-]{36}$/.test(d.token),'Reload the buy form');
+ const id=d.token,ref='B-'+id.slice(0,8).toUpperCase(),k='buys/'+id;let prior=await read(b,k,null);if(prior)return reply({ref});
+ const target=await read(b,'phones/'+phoneId,null);requireThat(target,'Phone listing not found',404);
+ requireThat(target.status==='Available','This phone is currently '+target.status.toLowerCase(),409);
+ let lat=null,lon=null,fee=0;
+ if(mode==='delivery'){
+  requireThat(cfg.fee!==null&&shopReady(cfg),'Delivery settings are being configured',409);
+  requireThat(coords(d.lat,d.lon),'Select your delivery location on the map');
+  const [sLat,sLon]=shopOrigin(cfg);requireThat(distance(sLat,sLon,d.lat,d.lon)<=30,'Delivery is available within 30 km of the shop');
+  lat=d.lat;lon=d.lon;fee=cfg.fee;
+ }
+ await write(b,k,{id,ref,phoneId,phoneName:target.name,phoneStorage:target.storage,price:target.price,photo:target.photos?.[0]||'',name,phone,mode,lat,lon,address:clean(d.address,300),landmark:clean(d.landmark,240),note:clean(d.note,500),fee,total:target.price+fee,status:'Pending approval',updated:new Date().toISOString(),created:new Date().toISOString()},{onlyIf:{etagDoesNotMatch:'*'}});return reply({ref},201)
+ }
  if(path==='/api/order'&&req.method==='POST'){
  let d=await body(req,80000),name=clean(d.name,100),phone=clean(d.phone,20),mode=d.mode==='delivery'?'delivery':'pickup';
  requireThat(name&&/^\d{10}$/.test(phone),'Enter your name and 10-digit mobile number');
@@ -103,6 +120,7 @@ const examples=[
  if(path.startsWith('/media/')||path.startsWith('/evidence/')||path.startsWith('/sellphoto/')){if(!path.startsWith('/media/'))requireThat(admin,'Owner access required',403);requireThat(/^\/(media|evidence|sellphoto)\/[\da-f-]{36}$/.test(path),'Photo not found',404);let f=await b.get(path.slice(1));requireThat(f,'Photo not found',404);return new Response(f.body,{headers:{'Content-Type':f.httpMetadata.contentType,'Cache-Control':admin?'private, no-store':'public, max-age=86400','X-Content-Type-Options':'nosniff'}})}
  requireThat(admin,'Owner access required',403);
  if(path==='/api/jobs'&&req.method==='GET')return reply((await entries(b,'jobs/')).sort((a,c)=>c.created.localeCompare(a.created)));
+ if(path==='/api/buys'&&req.method==='GET')return reply((await entries(b,'buys/')).sort((a,c)=>c.created.localeCompare(a.created)));
  if(path==='/api/sells'&&req.method==='GET')return reply((await entries(b,'sells/')).sort((a,c)=>c.created.localeCompare(a.created)));
  if(path==='/api/orders'&&req.method==='GET')return reply((await entries(b,'orders/')).sort((a,c)=>c.created.localeCompare(a.created)));
  requireThat(req.method==='POST','Unsupported method',405);
@@ -213,5 +231,21 @@ const examples=[
  }
  if(path==='/api/delorder'){
  requireThat(/^[\da-f-]{36}$/.test(d.id),'Invalid order');const o=await read(b,'orders/'+d.id,null);requireThat(o,'Order not found',404);await b.del('orders/'+d.id);return reply({ok:true})
+ }
+ if(path==='/api/buyjob'){
+ requireThat(/^[\da-f-]{36}$/.test(d.id),'Invalid request');const obj=await b.get('buys/'+d.id);requireThat(obj,'Buy request not found',404);let br=await obj.json();
+ const next={'Pending approval':['Approved','Rejected'],'Approved':['Completed','Rejected']};
+ requireThat(next[br.status]?.includes(d.status),'Request changed. Refresh the dashboard.',409);
+ const pObj=await b.get('phones/'+br.phoneId);
+ if(pObj){
+  const ph=await pObj.json();
+  if(d.status==='Approved'&&ph.status==='Available')await write(b,'phones/'+ph.id,{...ph,status:'Reserved',updated:new Date().toISOString()},{onlyIf:{etagMatches:pObj.etag}});
+  else if(d.status==='Completed'&&ph.status!=='Sold')await write(b,'phones/'+ph.id,{...ph,status:'Sold',updated:new Date().toISOString()},{onlyIf:{etagMatches:pObj.etag}});
+  else if(d.status==='Rejected'&&br.status==='Approved'&&ph.status==='Reserved')await write(b,'phones/'+ph.id,{...ph,status:'Available',updated:new Date().toISOString()},{onlyIf:{etagMatches:pObj.etag}});
+ }
+ br.status=d.status;br.updated=new Date().toISOString();requireThat(await write(b,'buys/'+d.id,br,{onlyIf:{etagMatches:obj.etag}}),'Request changed. Refresh and retry.',409);return reply({ok:true})
+ }
+ if(path==='/api/delbuy'){
+ requireThat(/^[\da-f-]{36}$/.test(d.id),'Invalid request');const br=await read(b,'buys/'+d.id,null);requireThat(br,'Buy request not found',404);await b.del('buys/'+d.id);return reply({ok:true})
  }return reply({error:'Not found'},404)
 }

@@ -34,6 +34,14 @@ try{
  await call('/api/selljob',{id:sellToken,status:'Purchased'},200,true);
  await call('/api/delsell',{id:sellToken},200,true);await call(sp,undefined,404,true);
  let phones=(await(await call('/api/catalog',undefined,200)).json()).phones;
+ let buyTok=crypto.randomUUID();
+ await call('/api/buy',{token:buyTok,phoneId:phones[0].id,name:'Buy Customer',phone:'9666666666',mode:'pickup',note:'Evening 5pm'},201);
+ let buys=await(await call('/api/buys',undefined,200,true)).json();assert.equal(buys.length,1);assert.equal(buys[0].status,'Pending approval');
+ await call('/api/buyjob',{id:buyTok,status:'Approved'},200,true);
+ assert.equal((await(await call('/api/catalog',undefined,200)).json()).phones[0].status,'Reserved');
+ await call('/api/buyjob',{id:buyTok,status:'Completed'},200,true);
+ assert.equal((await(await call('/api/catalog',undefined,200)).json()).phones[0].status,'Sold');
+ await call('/api/delbuy',{id:buyTok},200,true);
  await call('/api/delphone',{id:phones[0].id},200,true);await call(url,undefined,404);
  await call('/api/deljob',{id:d.token},200,true);await call('/evidence/'+d.token,undefined,404,true);
  let initCat=await(await call('/api/catalog',undefined,200)).json();assert.equal(initCat.categories.length,15);
